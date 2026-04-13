@@ -19,6 +19,7 @@
 #include "proc_parse.h"
 #include "img-streamer.h"
 #include "namespaces.h"
+#include "luo.h"
 
 bool ns_per_id = false;
 bool img_common_magic = true;
@@ -623,6 +624,8 @@ static int do_open_image(struct cr_img *img, int dfd, int type, unsigned long of
 		ret = userns_call(userns_openat, UNS_FDOUT, &pa, sizeof(struct openat_args), dfd);
 		if (ret < 0)
 			errno = pa.err;
+	} else if (opts.luo_session != 0 && !(oflags & O_FORCE_LOCAL)) {
+		ret = luo_open_memfd(path, flags);
 	} else
 		ret = openat(dfd, path, flags, CR_FD_PERM);
 	if (ret < 0) {
@@ -726,6 +729,14 @@ int open_image_dir(const char *dir, int mode)
 		pr_perror("Can't open dir %s", dir);
 		return -1;
 	}
+	
+	if (opts.luo_session) {
+		ret = luo_init(mode == O_RSTR);
+		if (ret < 0) {
+			pr_err("Failed to init luo\n");
+			return ret;
+		}
+	}
 
 	ret = install_service_fd(IMG_FD_OFF, fd);
 	if (ret < 0) {
@@ -763,6 +774,12 @@ err:
 
 void close_image_dir(void)
 {
+	if (opts.luo_session) {
+		int ret = luo_finalize(opts.mode == O_RSTR);
+		if (ret < 0) {
+			pr_err("Failed to finalize luo\n");
+		}
+	}
 	if (opts.stream)
 		img_streamer_finish();
 	close_service_fd(IMG_FD_OFF);
